@@ -1,6 +1,6 @@
 {
   "name": "@farryq/k8slint",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency local Kubernetes YAML security & production-readiness auditor (privileged, hostPath, root, missing limits/probes).",
   "type": "module",
   "license": "MIT",
