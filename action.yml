@@ -1,0 +1,31 @@
+name: "k8slint — Kubernetes YAML Security Gate"
+description: "Audit Kubernetes manifests for security and production-readiness issues with zero dependencies."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Kubernetes YAML file or manifests directory to audit"
+    required: false
+    default: "./k8s"
+  fail-on-high:
+    description: "Fail the workflow if any critical or high finding is detected"
+    required: false
+    default: "true"
+  format:
+    description: "Output format (table, markdown, json)"
+    required: false
+    default: "markdown"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run k8slint
+      shell: bash
+      run: |
+        FLAGS="--format ${{ inputs.format }}"
+        if [ "${{ inputs.fail-on-high }}" = "true" ]; then
+          FLAGS="$FLAGS --fail-on-high"
+        fi
+        npx --yes @farryq/k8slint@0.1.0 "${{ inputs.path }}" $FLAGS
