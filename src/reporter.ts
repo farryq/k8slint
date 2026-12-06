@@ -7,10 +7,10 @@ function pad(str: string, width: number): string {
 export function formatTable(report: K8sReport): string {
   const lines: string[] = [];
   lines.push("");
-  lines.push("  k8slint — Kubernetes Security & Readiness Auditor");
+  lines.push("  k8slint v0.2.0 — Kubernetes Security & Readiness Auditor");
   lines.push("");
   lines.push(
-    `  Manifests: ${report.scannedManifests} · Findings: ${report.totalFindings} (Critical: ${report.bySeverity.critical}, High: ${report.bySeverity.high}, Medium: ${report.bySeverity.medium})`
+    `  Manifests: ${report.scannedManifests} · Findings: ${report.totalFindings} (Critical: ${report.bySeverity.critical}, High: ${report.bySeverity.high}, Medium: ${report.bySeverity.medium}, Low: ${report.bySeverity.low})`
   );
 
   if (report.findings.length === 0) {
@@ -45,7 +45,7 @@ export function formatMarkdown(report: K8sReport): string {
     "## k8slint — Kubernetes Manifest Audit",
     "",
     `- **Manifests**: ${report.scannedManifests} | **Findings**: ${report.totalFindings}`,
-    `- **Critical**: ${report.bySeverity.critical} | **High**: ${report.bySeverity.high} | **Medium**: ${report.bySeverity.medium}`,
+    `- **Critical**: ${report.bySeverity.critical} | **High**: ${report.bySeverity.high} | **Medium**: ${report.bySeverity.medium} | **Low**: ${report.bySeverity.low}`,
     "",
   ];
   if (report.findings.length === 0) {
@@ -60,6 +60,38 @@ export function formatMarkdown(report: K8sReport): string {
     );
   }
   return lines.join("\n");
+}
+
+export function formatSarif(report: K8sReport): string {
+  const sarif = {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "k8slint",
+            version: "0.2.0",
+            informationUri: "https://github.com/farryq/k8slint",
+          },
+        },
+        results: report.findings.map((f) => ({
+          ruleId: f.rule,
+          level: f.severity === "critical" ? "error" : f.severity === "high" ? "warning" : "note",
+          message: { text: `[${f.kind}] ${f.message} Fix: ${f.fix}` },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: f.file },
+                region: { startLine: f.line },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  };
+  return JSON.stringify(sarif, null, 2);
 }
 
 function esc(s: string): string {
@@ -81,7 +113,7 @@ export function formatHtml(report: K8sReport): string {
   table{width:100%;border-collapse:collapse;font-size:13px;margin-top:16px}
   th,td{text-align:left;padding:10px;border-bottom:1px solid #334155}
   .badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
-  .critical{background:#dc2626;color:#fff}.high{background:#ea580c;color:#fff}.medium{background:#ca8a04;color:#fff}
+  .critical{background:#dc2626;color:#fff}.high{background:#ea580c;color:#fff}.medium{background:#ca8a04;color:#fff}.low{background:#475569;color:#fff}
   code{background:#0f172a;padding:2px 5px;border-radius:4px}
 </style></head><body><div class="card">
 <h1>k8slint — Kubernetes Manifest Audit Report</h1>

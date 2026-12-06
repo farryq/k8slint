@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type Severity = "critical" | "high" | "medium";
+export type Severity = "critical" | "high" | "medium" | "low";
 
 export interface K8sFinding {
   file: string;
@@ -21,6 +21,10 @@ export interface K8sReport {
   findings: K8sFinding[];
 }
 
+export interface K8sLintOptions {
+  ignoreRules?: string[];
+}
+
 const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", ".venv", "__pycache__"]);
 const WORKLOAD_KINDS = new Set([
   "Deployment",
@@ -32,12 +36,49 @@ const WORKLOAD_KINDS = new Set([
   "ReplicaSet",
 ]);
 const PROBE_KINDS = new Set(["Deployment", "StatefulSet", "DaemonSet"]);
+const RBAC_KINDS = new Set(["Role", "ClusterRole"]);
+
+function parseDisabledRules(commentLine: string): Set<string> | null {
+  const m = commentLine.match(/k8slint-disable(?:-next-line|-line)?(?:\s+([A-Z0-9,\s_-]+))?/i);
+  if (!m) return null;
+  if (!m[1] || !m[1].trim()) return new Set(["*"]);
+  return new Set(
+    m[1]
+      .split(/[,\s]+/)
+      .map((r) => r.trim().toUpperCase())
+      .filter(Boolean)
+  );
+}
 
 export function lintK8sYaml(
   content: string,
-  fileLabel = "deployment.yaml"
+  fileLabel = "deployment.yaml",
+  options: K8sLintOptions = {}
 ): { manifests: number; findings: K8sFinding[] } {
   const findings: K8sFinding[] = [];
+  const ignoredSet = new Set((options.ignoreRules ?? []).map((r) => r.toUpperCase()));
+  const allLines = content.split(/\r?\n/);
+
+  const suppressedAtLine = new Map<number, Set<string>>();
+  allLines.forEach((raw, idx) => {
+    const lineNo = idx + 1;
+    if (/k8slint-disable-next-line/i.test(raw)) {
+      const rules = parseDisabledRules(raw);
+      if (rules) suppressedAtLine.set(lineNo + 1, rules);
+    } else if (/k8slint-disable-line/i.test(raw)) {
+      const rules = parseDisabledRules(raw);
+      if (rules) suppressedAtLine.set(lineNo, rules);
+    }
+  });
+
+  const push = (f: K8sFinding) => {
+    const ruleUpper = f.rule.toUpperCase();
+    if (ignoredSet.has(ruleUpper)) return;
+    const lineSup = suppressedAtLine.get(f.line);
+    if (lineSup && (lineSup.has("*") || lineSup.has(ruleUpper))) return;
+    findings.push(f);
+  };
+
   const rawDocs = content.split(/^---\s*$/m);
   let lineOffset = 1;
   let manifests = 0;
@@ -51,6 +92,7 @@ export function lintK8sYaml(
       manifests++;
       const kind = kindMatch[1];
       const isWorkload = WORKLOAD_KINDS.has(kind);
+      const isRbac = RBAC_KINDS.has(kind);
 
       docLines.forEach((raw, idx) => {
         const lineNo = lineOffset + idx;
@@ -58,7 +100,7 @@ export function lintK8sYaml(
         if (!trimmed || trimmed.startsWith("#")) return;
 
         if (/^privileged\s*:\s*true\b/i.test(trimmed)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineNo,
             kind,
@@ -70,7 +112,7 @@ export function lintK8sYaml(
         }
 
         if (/^(?:hostNetwork|hostPID|hostIPC)\s*:\s*true\b/i.test(trimmed)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineNo,
             kind,
@@ -82,7 +124,7 @@ export function lintK8sYaml(
         }
 
         if (/^hostPath\s*:/i.test(trimmed)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineNo,
             kind,
@@ -94,7 +136,7 @@ export function lintK8sYaml(
         }
 
         if (/^allowPrivilegeEscalation\s*:\s*true\b/i.test(trimmed)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineNo,
             kind,
@@ -106,7 +148,7 @@ export function lintK8sYaml(
         }
 
         if (/^runAsUser\s*:\s*0\b/i.test(trimmed) || /^runAsNonRoot\s*:\s*false\b/i.test(trimmed)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineNo,
             kind,
@@ -117,11 +159,35 @@ export function lintK8sYaml(
           });
         }
 
+        if (/^-\s*["']?(?:SYS_ADMIN|NET_ADMIN|ALL|SYS_PTRACE)["']?\b/.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S012-DANGEROUS-CAPS",
+            severity: "critical",
+            message: `Dangerous Linux capability (${trimmed.replace(/^-\s*/, "")}) granted to container.`,
+            fix: "Drop ALL capabilities and add only minimal required ones.",
+          });
+        }
+
+        if (isRbac && /(?:resources|verbs)\s*:\s*\[\s*["']?\*["']?\s*\]|^-\s*["']\*["']\s*$/.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S010-WILDCARD-RBAC",
+            severity: "critical",
+            message: `${kind} grants wildcard (*) permissions, violating least privilege.`,
+            fix: "Enumerate explicit resources and minimal verbs (e.g. get, list, watch).",
+          });
+        }
+
         const imgMatch = trimmed.match(/^(?:-\s*)?image\s*:\s*["']?([^\s"'#]+)["']?/);
         if (imgMatch && isWorkload) {
           const img = imgMatch[1];
           if (img.endsWith(":latest") || (!img.includes(":") && !img.includes("@sha256:"))) {
-            findings.push({
+            push({
               file: fileLabel,
               line: lineNo,
               kind,
@@ -137,7 +203,7 @@ export function lintK8sYaml(
       if (isWorkload) {
         if (!/^\s*runAsNonRoot\s*:\s*true\b/m.test(doc) && !/^\s*runAsUser\s*:\s*[1-9]\d*/m.test(doc)) {
           if (!findings.some((f) => f.file === fileLabel && f.rule === "K8S004-RUN-AS-ROOT" && f.line >= lineOffset)) {
-            findings.push({
+            push({
               file: fileLabel,
               line: lineOffset,
               kind,
@@ -150,7 +216,7 @@ export function lintK8sYaml(
         }
 
         if (!/^\s*limits\s*:/m.test(doc)) {
-          findings.push({
+          push({
             file: fileLabel,
             line: lineOffset,
             kind,
@@ -161,9 +227,33 @@ export function lintK8sYaml(
           });
         }
 
+        if (!/^\s*readOnlyRootFilesystem\s*:\s*true\b/m.test(doc)) {
+          push({
+            file: fileLabel,
+            line: lineOffset,
+            kind,
+            rule: "K8S009-READONLY-ROOTFS",
+            severity: "medium",
+            message: `${kind} does not set readOnlyRootFilesystem: true.`,
+            fix: "Set securityContext.readOnlyRootFilesystem: true and mount emptyDir for writable temp dirs.",
+          });
+        }
+
+        if (!/^\s*automountServiceAccountToken\s*:\s*false\b/m.test(doc)) {
+          push({
+            file: fileLabel,
+            line: lineOffset,
+            kind,
+            rule: "K8S011-AUTOMOUNT-SA-TOKEN",
+            severity: "low",
+            message: `${kind} automatically mounts the Kubernetes service account token.`,
+            fix: "Set spec.automountServiceAccountToken: false if the pod does not call the K8s API.",
+          });
+        }
+
         if (PROBE_KINDS.has(kind)) {
           if (!/^\s*readinessProbe\s*:/m.test(doc) || !/^\s*livenessProbe\s*:/m.test(doc)) {
-            findings.push({
+            push({
               file: fileLabel,
               line: lineOffset,
               kind,
@@ -192,6 +282,7 @@ export function buildReport(
     critical: 0,
     high: 0,
     medium: 0,
+    low: 0,
   };
   for (const f of findings) bySeverity[f.severity]++;
   return {
@@ -203,7 +294,7 @@ export function buildReport(
   };
 }
 
-export function auditPath(targetPath: string): K8sReport {
+export function auditPath(targetPath: string, options: K8sLintOptions = {}): K8sReport {
   const abs = path.resolve(targetPath);
   const stat = fs.statSync(abs);
   const files: string[] = [];
@@ -232,7 +323,7 @@ export function auditPath(targetPath: string): K8sReport {
     const text = fs.readFileSync(fp, "utf8");
     if (!/^\s*apiVersion\s*:/m.test(text) || !/^\s*kind\s*:/m.test(text)) continue;
     const rel = path.relative(baseDir, fp) || path.basename(fp);
-    const res = lintK8sYaml(text, rel);
+    const res = lintK8sYaml(text, rel, options);
     manifests += res.manifests;
     findings.push(...res.findings);
   }
@@ -255,10 +346,22 @@ spec:
           securityContext:
             privileged: true
             allowPrivilegeEscalation: true
+            capabilities:
+              add:
+                - SYS_ADMIN
       volumes:
         - name: host-root
           hostPath:
             path: /var/log
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: overly-broad
+rules:
+  - apiGroups: [""]
+    resources: ["*"]
+    verbs: ["*"]
 `;
   const res = lintK8sYaml(demoYaml, "k8s/deployment.yaml");
   return buildReport(res.findings, 1, res.manifests);

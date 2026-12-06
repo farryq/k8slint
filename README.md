@@ -2,7 +2,11 @@
 
 **Zero-dependency local Kubernetes YAML security & production-readiness auditor.**
 
-Catch `privileged: true`, `hostNetwork`/`hostPID`, `hostPath` volumes, root containers, `:latest` images, missing `resources.limits`, missing `readinessProbe`/`livenessProbe`, and `allowPrivilegeEscalation: true` in < 1 second.
+## What's New in v0.2.0
+
+- **SARIF 2.1.0 Output (`--format sarif`)**: Upload directly to GitHub Code Scanning.
+- **Inline Suppression (`# k8slint-disable-next-line <RULE>`)** & `--ignore-rule <list>`.
+- **4 New Security & RBAC Rules**: `K8S009-READONLY-ROOTFS`, `K8S010-WILDCARD-RBAC` (`Role`/`ClusterRole` `*`), `K8S011-AUTOMOUNT-SA-TOKEN`, `K8S012-DANGEROUS-CAPS` (`SYS_ADMIN`/`NET_ADMIN`/`ALL`).
 
 ## Quick Start
 
@@ -11,23 +15,10 @@ Catch `privileged: true`, `hostNetwork`/`hostPID`, `hostPath` volumes, root cont
 npx @farryq/k8slint --demo
 
 # Audit a Kubernetes manifests directory
-npx @farryq/k8slint ./k8s
+npx @farryq/k8slint ./k8s --fail-on-high
 
-# CI gate on Critical / High issues
-npx @farryq/k8slint ./k8s --fail-on-high --format markdown
-
-# Generate standalone HTML report
-npx @farryq/k8slint ./k8s --format html --out k8slint-report.html
-```
-
-## GitHub Actions
-
-```yaml
-- uses: farryq/k8slint@v0.1.0
-  with:
-    path: ./k8s
-    fail-on-high: "true"
-    format: markdown
+# Generate SARIF 2.1.0 report
+npx @farryq/k8slint ./k8s --format sarif --out k8slint.sarif
 ```
 
 ## License
