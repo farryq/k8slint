@@ -171,6 +171,42 @@ export function lintK8sYaml(
           });
         }
 
+        if (/^namespace\s*:\s*["']?default["']?\b/i.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S013-DEFAULT-NAMESPACE",
+            severity: "medium",
+            message: 'Manifest explicitly targets the "default" namespace.',
+            fix: "Deploy workloads into a dedicated, RBAC-scoped namespace.",
+          });
+        }
+
+        if (/^hostPort\s*:\s*\d+/i.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S015-HOST-PORT",
+            severity: "high",
+            message: "Container binds a hostPort, restricting scheduling and exposing node ports.",
+            fix: "Expose the workload via a Kubernetes Service / Ingress instead of hostPort.",
+          });
+        }
+
+        if (kind === "Deployment" && /^replicas\s*:\s*1\b/.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S014-SINGLE-REPLICA",
+            severity: "low",
+            message: "Deployment sets replicas: 1 (single point of failure during node drains/rollouts).",
+            fix: "Use replicas >= 2 with a PodDisruptionBudget for production services.",
+          });
+        }
+
         if (isRbac && /(?:resources|verbs)\s*:\s*\[\s*["']?\*["']?\s*\]|^-\s*["']\*["']\s*$/.test(trimmed)) {
           push({
             file: fileLabel,
