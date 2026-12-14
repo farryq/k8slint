@@ -195,6 +195,30 @@ export function lintK8sYaml(
           });
         }
 
+        if (/^allowPrivilegeEscalation\s*:\s*true\b/i.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S016-ALLOW-PRIVILEGE-ESCALATION",
+            severity: "high",
+            message: "Container explicitly permits allowPrivilegeEscalation: true.",
+            fix: "Set securityContext.allowPrivilegeEscalation: false.",
+          });
+        }
+
+        if (/\/var\/run\/docker\.sock/.test(trimmed)) {
+          push({
+            file: fileLabel,
+            line: lineNo,
+            kind,
+            rule: "K8S017-MOUNT-DOCKER-SOCK",
+            severity: "critical",
+            message: "Mounting /var/run/docker.sock grants full root control over the Kubernetes node.",
+            fix: "Remove docker.sock hostPath mounts; use Kaniko/BuildKit for in-cluster image builds.",
+          });
+        }
+
         if (kind === "Deployment" && /^replicas\s*:\s*1\b/.test(trimmed)) {
           push({
             file: fileLabel,
