@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { auditPath, buildDemoReport } from "./auditor.js";
+import { auditPath, buildDemoReport, generateHardenedSecurityContextPatch } from "./auditor.js";
 import { filterReportWithBaseline, loadBaseline, loadConfig, saveBaseline } from "./baseline.js";
 import { formatHtml, formatMarkdown, formatSarif, formatTable } from "./reporter.js";
 
 function printHelp(): void {
   console.log(`
-k8slint v0.3.0 — Zero-dependency Kubernetes YAML security & production-readiness auditor
+k8slint v0.6.0 — Zero-dependency Kubernetes YAML security & production-readiness auditor
 
 Usage:
   k8slint [path] [options]
 
 Options:
+  --gen-patch             Emit a ready-to-apply hardened Deployment securityContext + resources Kustomize patch YAML
   --format <fmt>          Output format: table | json | markdown | html | sarif (default: table)
   --out <file>            Write report to file
   --config <file>         Path to .k8slintrc.json config file
@@ -30,6 +31,11 @@ function main(): void {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
     printHelp();
+    process.exit(0);
+  }
+
+  if (args.includes("--gen-patch")) {
+    process.stdout.write(generateHardenedSecurityContextPatch());
     process.exit(0);
   }
 

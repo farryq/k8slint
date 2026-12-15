@@ -24,3 +24,12 @@ npx @farryq/k8slint ./k8s --format sarif --out k8slint.sarif
 ## License
 
 MIT © [farryq](https://github.com/farryq)
+
+
+## v0.6.0 Hardened SecurityContext Patch Generator (`--gen-patch`)
+
+Emit a ready-to-apply Kustomize strategic merge patch (`runAsNonRoot`, `readOnlyRootFilesystem`, `drop: ["ALL"]`, `RuntimeDefault` seccomp, and resource limits):
+
+```bash
+npx @farryq/k8slint --gen-patch > k8s/security-patch.yaml
+```

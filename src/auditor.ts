@@ -391,6 +391,41 @@ export function auditPath(targetPath: string, options: K8sLintOptions = {}): K8s
   return buildReport(findings, files.length, manifests);
 }
 
+export function generateHardenedSecurityContextPatch(
+  deploymentName = "my-app",
+  containerName = "app"
+): string {
+  return `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ${deploymentName}
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ${containerName}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+`;
+}
+
 export function buildDemoReport(): K8sReport {
   const demoYaml = `apiVersion: apps/v1
 kind: Deployment

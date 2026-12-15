@@ -3,6 +3,7 @@ export {
   auditPath,
   buildReport,
   buildDemoReport,
+  generateHardenedSecurityContextPatch,
   type Severity,
   type K8sFinding,
   type K8sReport,
